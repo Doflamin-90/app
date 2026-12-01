@@ -39,6 +39,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
   bool _showCoachMark = false;
 
   int _tutorialStep = 0;
+  bool _stepPassed = false; // 현재 단계 조건 달성 여부 (직접 다음 버튼 눌러 이동)
   bool _tutorialAllDone = false;
 
   final List<String> _stepTitles = [
@@ -49,16 +50,16 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
   ];
 
   final List<String> _stepInstructions = [
-    '좌측 바에서 [빨간색] 동그라미를 누른 뒤 캔버스에 선을 그려보세요.',
-    '좌측 위쪽 슬라이더를 올려 굵기를 [15 px 이상]으로 키우고 선을 그어보세요.',
-    '좌측 아래쪽 슬라이더를 내려 불투명도를 [50 % 이하]로 낮춰 그려보세요.',
-    '상단 [지우개 아이콘]을 누른 뒤, 오른쪽의 [2. 선화] 탭으로 이동하세요.',
+    '좌측에서 [빨간색]을 고른 뒤 캐릭터 얼굴 점선을 따라 길게 그려보세요.',
+    '좌측 위 슬라이더로 굵기를 [15 px 이상]으로 키우고 머리카락 외곽을 그려보세요.',
+    '좌측 아래 슬라이더로 불투명도를 [50 % 이하]로 낮춰 양볼에 연하게 명암을 칠하세요.',
+    '상단 [지우개]로 삐져나온 선을 지운 뒤, 오른쪽 [2. 선화] 탭을 눌러주세요.',
   ];
 
   final List<String> _stepTips = [
     '수정할 부분을 표시하거나 스케치 포인트를 강조할 때 색상을 변경합니다.',
     '굵기를 키우면 넓은 영역을 빠르게 칠하거나 굵은 외곽선을 잡기 좋습니다.',
-    '불투명도를 낮추면 연필 밑그림처럼 연하게 겹쳐 그리며 형태를 잡기 쉽습니다.',
+    '불투명도를 낮추면 연필 밑그림이나 볼 터치 명암을 자연스럽게 겹칠 수 있습니다.',
     '스케치 단계가 끝나면 지우개로 다듬고 다음 레이어 탭에서 깔끔한 선을 땁니다.',
   ];
 
@@ -94,15 +95,19 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
     } catch (_) {}
   }
 
-  void _checkTutorialCondition() {
-    if (!widget.isTutorialMode || _tutorialAllDone) return;
+  // 충분히 선을 그렸는지(최소 15포인트 이상) 확인 후 미션 달성 표시만 켜고 그림은 유지
+  void _checkTutorialCondition({bool isLayerTap = false}) {
+    if (!widget.isTutorialMode || _tutorialAllDone || _stepPassed) return;
+
+    final currentStrokes = _layerStrokes[_layerTypes[_selectedLayerIndex]]!;
+    final hasEnoughDrawing = currentStrokes.isNotEmpty && currentStrokes.last.points.length >= 15;
 
     bool passed = false;
-    if (_tutorialStep == 0 && !_isEraser && _selectedColor == Colors.redAccent) {
+    if (_tutorialStep == 0 && !isLayerTap && !_isEraser && _selectedColor == Colors.redAccent && hasEnoughDrawing) {
       passed = true;
-    } else if (_tutorialStep == 1 && !_isEraser && _brushSize >= 15.0) {
+    } else if (_tutorialStep == 1 && !isLayerTap && !_isEraser && _brushSize >= 15.0 && hasEnoughDrawing) {
       passed = true;
-    } else if (_tutorialStep == 2 && !_isEraser && _opacity <= 0.5) {
+    } else if (_tutorialStep == 2 && !isLayerTap && !_isEraser && _opacity <= 0.5 && hasEnoughDrawing) {
       passed = true;
     } else if (_tutorialStep == 3 && _isEraser && _selectedLayerIndex == 1) {
       passed = true;
@@ -111,26 +116,24 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
     if (passed) {
       DatabaseHelper.instance.completeTutorialStep(_tutorialStep + 1);
       setState(() {
-        if (_tutorialStep < 3) {
-          _tutorialStep++;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: const Color(0xFF2196F3),
-              duration: const Duration(seconds: 1),
-              content: Text('미션 성공! 다음 단계(${_tutorialStep + 1}/4)로 넘어갑니다.'),
-            ),
-          );
-        } else {
+        _stepPassed = true;
+        if (_tutorialStep == 3) {
           _tutorialAllDone = true;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: Colors.green,
-              content: Text('축하합니다! 모든 기초 도구 튜토리얼을 마스터했습니다!'),
-            ),
-          );
         }
       });
     }
+  }
+
+  void _goToNextTutorialStep() {
+    setState(() {
+      if (_tutorialStep < 3) {
+        _layerStrokes[_layerTypes[_selectedLayerIndex]]!.clear();
+        _tutorialStep++;
+        _stepPassed = false;
+      } else {
+        _tutorialAllDone = true;
+      }
+    });
   }
 
   Future<void> _pickImage() async {
@@ -308,22 +311,44 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
               if (widget.isTutorialMode)
                 Container(
                   width: double.infinity,
-                  color: _tutorialAllDone ? const Color(0xFF1B5E20) : const Color(0xFF1565C0),
+                  color: _tutorialAllDone
+                      ? const Color(0xFF1B5E20)
+                      : (_stepPassed ? const Color(0xFF2E7D32) : const Color(0xFF1565C0)),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        _tutorialAllDone ? '튜토리얼 완료!' : _stepTitles[_tutorialStep],
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _tutorialAllDone
+                                  ? '튜토리얼 완료!'
+                                  : (_stepPassed ? '${_stepTitles[_tutorialStep]} (완료!)' : _stepTitles[_tutorialStep]),
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _tutorialAllDone
+                                  ? '모든 도구 사용법을 익혔습니다. 자유롭게 그림을 완성해 보세요!'
+                                  : (_stepPassed
+                                      ? '잘 그리셨습니다! 더 연습한 뒤 오른쪽 [다음 단계]를 눌러주세요.'
+                                      : _stepInstructions[_tutorialStep]),
+                              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _tutorialAllDone
-                            ? '모든 도구 사용법을 익혔습니다. 자유롭게 캔버스에 그림을 그려보세요!'
-                            : _stepInstructions[_tutorialStep],
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                      ),
+                      if (_stepPassed && !_tutorialAllDone)
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF1B5E20),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          ),
+                          onPressed: _goToNextTutorialStep,
+                          child: const Text('다음 단계 ▶', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
                     ],
                   ),
                 ),
@@ -342,10 +367,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                     _buildTopToolBtn(
                       icon: Icons.cleaning_services,
                       selected: _isEraser,
-                      onTap: () {
-                        setState(() => _isEraser = true);
-                        _checkTutorialCondition();
-                      },
+                      onTap: () => setState(() => _isEraser = true),
                     ),
                     const Spacer(),
                     Row(
@@ -354,7 +376,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                         return GestureDetector(
                           onTap: () {
                             setState(() => _selectedLayerIndex = index);
-                            _checkTutorialCondition();
+                            _checkTutorialCondition(isLayerTap: true);
                           },
                           child: Container(
                             margin: const EdgeInsets.only(left: 4),
@@ -461,7 +483,10 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                           opacity: _opacity,
                           isEraser: _isEraser,
                           strokes: currentStrokes,
-                          onStrokeChanged: () {
+                          tutorialStep: (widget.isTutorialMode && !_tutorialAllDone)
+                              ? _tutorialStep
+                              : null,
+                          onStrokeCompleted: () {
                             setState(() {});
                             _checkTutorialCondition();
                           },
@@ -532,7 +557,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                     const SizedBox(height: 14),
                     Text(
                       widget.isTutorialMode
-                          ? '• ${_stepTips[_tutorialStep]}\n\n• 미션 조건에 맞게 좌측 바나 상단 탭을 조작한 뒤 캔버스에 선을 그으면 자동으로 다음 단계로 넘어갑니다.'
+                          ? '• ${_stepTips[_tutorialStep]}\n\n• 미션 조건에 맞게 도구를 설정한 뒤 선을 길게 그리면 배너가 초록색으로 바뀌며 [다음 단계 ▶] 버튼이 나타납니다.'
                           : '• 좌측 색상 & 굵기(px): 선화용 얇은 펜부터 채색용 굵은 브러시까지 조절합니다.\n'
                             '• 불투명도(%): 30% 정도로 낮추면 밑그림 러프를 연하게 겹쳐 그릴 수 있습니다.\n'
                             '• 상단 레이어 탭: 스케치 → 선화 → 채색 순으로 단계별 연습을 진행하세요.',
