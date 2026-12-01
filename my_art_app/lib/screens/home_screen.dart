@@ -58,6 +58,45 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadData();
   }
 
+  Future<void> _confirmResetTutorialProgress() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF2B2B2B),
+          title: const Text(
+            '튜토리얼 진도 초기화',
+            style: TextStyle(color: Colors.white, fontSize: 16),
+          ),
+          content: const Text(
+            '학습 진도를 0 / 4 단계 완료 상태로 초기화하시겠습니까?',
+            style: TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('취소', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2196F3)),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('초기화', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+    try {
+      await DatabaseHelper.instance.resetTutorialProgress();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _completedSteps = [];
+    });
+  }
+
   void _showAddArtworkDialog() {
     final controller = TextEditingController();
     showDialog(
@@ -226,13 +265,28 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        '기초 드로잉 툴 마스터 진도',
-                        style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                      const Flexible(
+                        child: Text(
+                          '기초 드로잉 툴 마스터 진도',
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
                       ),
-                      Text(
-                        '$completedCount / 4 단계 완료',
-                        style: const TextStyle(color: Color(0xFF2196F3), fontSize: 13, fontWeight: FontWeight.bold),
+                      Row(
+                        children: [
+                          Text(
+                            '$completedCount / 4 단계 완료',
+                            style: const TextStyle(color: Color(0xFF2196F3), fontSize: 13, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: const Icon(Icons.refresh, color: Colors.white70, size: 18),
+                            tooltip: '진도 초기화',
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            onPressed: _confirmResetTutorialProgress,
+                          ),
+                        ],
                       ),
                     ],
                   ),

@@ -98,4 +98,9 @@ class DatabaseHelper {
     );
     return result.map((row) => row['step'] as int).toList();
   }
+
+  Future<void> resetTutorialProgress() async {
+    final db = await instance.database;
+    await db.delete('tutorial_progress');
+  }
 }
