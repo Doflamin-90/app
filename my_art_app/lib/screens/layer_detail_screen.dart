@@ -116,7 +116,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
         _isEraser &&
         currentStrokes.isNotEmpty &&
         currentStrokes.last.isEraser &&
-        currentStrokes.last.points.length >= 8) {
+        currentStrokes.last.points.length >= 3) {
       _hasErasedInStep3 = true;
     }
 
@@ -314,7 +314,6 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                         ),
                       ],
                     ),
-                    // 튜토리얼 중 원터치 추천 메모 칩
                     if (widget.isTutorialMode) ...[
                       InkWell(
                         onTap: () {

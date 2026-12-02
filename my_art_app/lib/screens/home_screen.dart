@@ -44,7 +44,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openTutorialCanvas({required bool isTutorialMode, required int id, required String title}) async {
+  void _openTutorialCanvas({
+    required bool isTutorialMode,
+    required int id,
+    required String title,
+  }) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -104,7 +108,10 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           backgroundColor: const Color(0xFF2B2B2B),
-          title: const Text('자유 연습 캔버스 만들기', style: TextStyle(color: Colors.white, fontSize: 16)),
+          title: const Text(
+            '자유 연습 캔버스 만들기',
+            style: TextStyle(color: Colors.white, fontSize: 16),
+          ),
           content: TextField(
             controller: controller,
             style: const TextStyle(color: Colors.white),
@@ -133,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   try {
                     insertedId = await DatabaseHelper.instance.insertArtwork(newArt);
                   } catch (_) {}
-                  if (!mounted) return;
+                  if (!dialogContext.mounted || !mounted) return;
                   Navigator.pop(dialogContext);
                   _openTutorialCanvas(isTutorialMode: false, id: insertedId, title: text);
                 }
@@ -146,7 +153,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // 도구별 사용법 도감 모달
   void _showToolDictionaryModal() {
     final tools = [
       {
@@ -251,7 +257,6 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. 튜토리얼 학습 진도율 카드
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -324,8 +329,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 14),
-
-            // 2. 도구 도감 & 자유 연습 그리드
             Row(
               children: [
                 Expanded(

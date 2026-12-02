@@ -59,7 +59,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     final cx = size.width / 2;
     final cy = size.height / 2;
     final strayCenter = Offset(cx + size.width * 0.24 + 22, cy - size.height * 0.16);
-    if ((pos - strayCenter).distance < 48) {
+    if ((pos - strayCenter).distance < 52) {
       setState(() => _strayLineErased = true);
     }
   }
@@ -139,8 +139,13 @@ class _CleanTutorialPainter extends CustomPainter {
     required this.strayLineErased,
   });
 
-  void _drawDashedPath(Canvas canvas, Path path, Paint paint,
-      {double dash = 8.0, double space = 6.0}) {
+  void _drawDashedPath(
+    Canvas canvas,
+    Path path,
+    Paint paint, {
+    double dash = 8.0,
+    double space = 6.0,
+  }) {
     for (final PathMetric metric in path.computeMetrics()) {
       double distance = 0.0;
       while (distance < metric.length) {
@@ -179,7 +184,6 @@ class _CleanTutorialPainter extends CustomPainter {
     final cy = size.height / 2;
 
     if (step == 0) {
-      // STEP 1: 깔끔한 S자 곡선 트레이싱
       final start = Offset(size.width * 0.22, size.height * 0.28);
       final end = Offset(size.width * 0.78, size.height * 0.72);
 
@@ -194,7 +198,6 @@ class _CleanTutorialPainter extends CustomPainter {
           end.dy,
         );
 
-      // 연한 실선 가이드 + 점선 중심선
       canvas.drawPath(
         curvePath,
         Paint()
@@ -217,7 +220,6 @@ class _CleanTutorialPainter extends CustomPainter {
       _drawEndpointDot(canvas, start, Colors.redAccent, 'START');
       _drawEndpointDot(canvas, end, Colors.blueGrey, 'END');
     } else if (step == 1) {
-      // STEP 2: 굵기 비교 직선 3줄
       final leftX = size.width * 0.2;
       final rightX = size.width * 0.8;
       final yOffsets = [size.height * 0.30, cy, size.height * 0.70];
@@ -259,7 +261,6 @@ class _CleanTutorialPainter extends CustomPainter {
         tp.paint(canvas, Offset(leftX, y - guideWidths[i] / 2 - 15));
       }
     } else if (step == 2) {
-      // STEP 3: 불투명도 명암 단계 3단 카드
       final cardW = size.width * 0.62;
       final cardH = size.height * 0.15;
       final titles = ['1회 덧칠 (연한 밑그림)', '2회 덧칠 (중간 명암)', '3회 덧칠 (진한 그림자)'];
@@ -301,7 +302,6 @@ class _CleanTutorialPainter extends CustomPainter {
         tp.paint(canvas, Offset(rrect.left + 14, rrect.center.dy - tp.height / 2));
       }
     } else if (step == 3) {
-      // STEP 4: 깔끔한 사각 프레임 + 지워야 할 삐져나온 오차선
       final frame = RRect.fromRectAndRadius(
         Rect.fromCenter(
           center: Offset(cx, cy),
