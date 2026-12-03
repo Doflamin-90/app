@@ -11,7 +11,7 @@ class Artwork {
 
   Map<String, dynamic> toMap() {
     return {
-      'id': id,
+      if (id != null) 'id': id,
       'title': title,
       'createdAt': createdAt,
     };

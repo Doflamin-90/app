@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'helpers/database_helper.dart';
 import 'screens/home_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await DatabaseHelper.instance.initPlatformStorage();
   runApp(const MyApp());
 }
 

@@ -17,7 +17,7 @@ class LayerNote {
 
   Map<String, dynamic> toMap() {
     return {
-      'id': id,
+      if (id != null) 'id': id,
       'artworkId': artworkId,
       'layerType': layerType,
       'imagePath': imagePath,

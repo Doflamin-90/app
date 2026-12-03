@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../helpers/database_helper.dart';
@@ -86,9 +87,20 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
   void initState() {
     super.initState();
     _loadNotes();
+    _loadSavedStrokes();
   }
 
-  Future<void> _loadNotes() async {
+  void _showErrorSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: Colors.redAccent,
+        content: Text(message),
+      ),
+    );
+  }
+
+  Future<void> _loadNotes({bool rethrowOnError = false}) async {
     try {
       final notes =
           await DatabaseHelper.instance.getLayerNotes(widget.artworkId);
@@ -101,7 +113,54 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
           }
         }
       });
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('메모 불러오기 오류: $e\n$st');
+      if (rethrowOnError) rethrow;
+      _showErrorSnackBar('메모를 불러오지 못했습니다: $e');
+    }
+  }
+
+  Future<void> _loadSavedStrokes() async {
+    try {
+      final savedMap =
+          await DatabaseHelper.instance.getAllLayerStrokes(widget.artworkId);
+      if (!mounted || savedMap.isEmpty) return;
+      setState(() {
+        for (final layerType in _layerTypes) {
+          final jsonStr = savedMap[layerType];
+          if (jsonStr != null && jsonStr.isNotEmpty) {
+            final decoded = jsonDecode(jsonStr) as List<dynamic>;
+            _layerStrokes[layerType] = decoded
+                .map((e) => Stroke.fromJson(e as Map<String, dynamic>))
+                .toList();
+          }
+        }
+      });
+    } catch (e, st) {
+      debugPrint('레이어 그림 불러오기 오류: $e\n$st');
+      _showErrorSnackBar('저장된 그림을 불러오지 못했습니다: $e');
+    }
+  }
+
+  Future<void> _saveAllLayersToDb() async {
+    try {
+      for (final layerType in _layerTypes) {
+        final strokes = _layerStrokes[layerType] ?? [];
+        final jsonStr = jsonEncode(strokes.map((s) => s.toJson()).toList());
+        await DatabaseHelper.instance
+            .saveLayerStrokes(widget.artworkId, layerType, jsonStr);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF2E7D32),
+          content: Text('스케치 · 선화 · 채색 모든 레이어 그림이 저장되었습니다.'),
+        ),
+      );
+    } catch (e, st) {
+      debugPrint('레이어 그림 저장 오류: $e\n$st');
+      _showErrorSnackBar('그림 저장에 실패했습니다: $e');
+    }
   }
 
   void _checkTutorialCondition({bool isLayerTap = false}) {
@@ -282,8 +341,9 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
       ),
       builder: (sheetContext) {
+        String? sheetError;
         return StatefulBuilder(
-          builder: (context, setSheetState) {
+          builder: (sheetBuilderContext, setSheetState) {
             final currentNotes =
                 _layerNotes.where((n) => n.layerType == currentType).toList();
             return Padding(
@@ -291,7 +351,8 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                 left: 16,
                 right: 16,
                 top: 16,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+                bottom:
+                    MediaQuery.of(sheetBuilderContext).viewInsets.bottom + 16,
               ),
               child: SizedBox(
                 height: 340,
@@ -325,10 +386,12 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 7),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1565C0).withValues(alpha: 0.35),
+                            color:
+                                const Color(0xFF1565C0).withValues(alpha: 0.35),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                                color: const Color(0xFF2196F3).withValues(alpha: 0.5)),
+                                color: const Color(0xFF2196F3)
+                                    .withValues(alpha: 0.5)),
                           ),
                           child: Text(
                             '+ 추천 메모 채우기: "${_quickMemoPresets[_tutorialStep]}"',
@@ -377,16 +440,42 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                             try {
                               await DatabaseHelper.instance
                                   .insertLayerNote(newNote);
-                            } catch (_) {}
-                            controller.clear();
-                            await _loadNotes();
-                            setSheetState(() {});
+                              await _loadNotes(rethrowOnError: true);
+                              controller.clear();
+                              sheetError = null;
+                              if (sheetBuilderContext.mounted) {
+                                setSheetState(() {});
+                              }
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: Color(0xFF2E7D32),
+                                    content: Text('메모가 저장되었습니다.'),
+                                  ),
+                                );
+                              }
+                            } catch (e, st) {
+                              debugPrint('메모 저장 오류: $e\n$st');
+                              _showErrorSnackBar('메모 저장에 실패했습니다: $e');
+                              if (!sheetBuilderContext.mounted) return;
+                              setSheetState(() {
+                                sheetError = '메모 저장에 실패했습니다: $e';
+                              });
+                            }
                           },
                           child: const Text('기록',
                               style: TextStyle(color: Colors.white)),
                         ),
                       ],
                     ),
+                    if (sheetError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        sheetError!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Expanded(
                       child: currentNotes.isEmpty
@@ -430,7 +519,6 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final currentType = _layerTypes[_selectedLayerIndex];
-    final currentStrokes = _layerStrokes[currentType]!;
     final currentImagePath = _layerImages[currentType];
     final showTutorialHighlight =
         widget.isTutorialMode && !_tutorialAllDone && !_stepPassed;
@@ -454,7 +542,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline, color: Colors.white70),
-            tooltip: '캔버스 비우기',
+            tooltip: '현재 레이어 비우기',
             onPressed: _clearCanvas,
           ),
         ],
@@ -679,7 +767,8 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                           brushSize: _brushSize,
                           opacity: _opacity,
                           isEraser: _isEraser,
-                          strokes: currentStrokes,
+                          layerStrokes: _layerStrokes,
+                          activeLayerType: currentType,
                           tutorialStep:
                               (widget.isTutorialMode && !_tutorialAllDone)
                                   ? _tutorialStep
@@ -717,12 +806,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                         backgroundColor: const Color(0xFF2196F3),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                       ),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                              content: Text('$currentType 작업 상태가 저장되었습니다.')),
-                        );
-                      },
+                      onPressed: _saveAllLayersToDb,
                       child: const Text('저장',
                           style: TextStyle(color: Colors.white, fontSize: 13)),
                     ),
@@ -763,7 +847,7 @@ class _LayerDetailScreenState extends State<LayerDetailScreen> {
                           ? '• ${_stepTips[_tutorialStep]}\n\n• 미션 조건에 맞게 도구를 설정한 뒤 선을 길게 그리면 배너가 초록색으로 바뀌며 [다음 단계 ▶] 버튼이 나타납니다.'
                           : '• 좌측 색상 & 굵기(px): 선화용 얇은 펜부터 채색용 굵은 브러시까지 조절합니다.\n'
                               '• 불투명도(%): 30% 정도로 낮추면 밑그림 러프를 연하게 겹쳐 그릴 수 있습니다.\n'
-                              '• 상단 레이어 탭: 스케치 → 선화 → 채색 순으로 단계별 연습을 진행하세요.',
+                              '• 상단 레이어 탭: 스케치 → 선화 → 채색 순으로 겹쳐 그리며 하단 [저장] 버튼으로 영구 보관하세요.',
                       style: const TextStyle(
                           color: Colors.white, fontSize: 14, height: 1.6),
                     ),

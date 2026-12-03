@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class Stroke {
@@ -14,6 +15,28 @@ class Stroke {
     required this.strokeWidth,
     this.isEraser = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'points': points.map((p) => {'dx': p.dx, 'dy': p.dy}).toList(),
+        'color': color.toARGB32(),
+        'strokeWidth': strokeWidth,
+        'isEraser': isEraser,
+      };
+
+  factory Stroke.fromJson(Map<String, dynamic> json) {
+    final rawPoints = (json['points'] as List<dynamic>? ?? []);
+    return Stroke(
+      points: rawPoints
+          .map((p) => Offset(
+                (p['dx'] as num).toDouble(),
+                (p['dy'] as num).toDouble(),
+              ))
+          .toList(),
+      color: Color(json['color'] as int),
+      strokeWidth: (json['strokeWidth'] as num).toDouble(),
+      isEraser: (json['isEraser'] as bool?) ?? false,
+    );
+  }
 }
 
 class DrawingCanvas extends StatefulWidget {
@@ -22,7 +45,8 @@ class DrawingCanvas extends StatefulWidget {
   final double brushSize;
   final double opacity;
   final bool isEraser;
-  final List<Stroke> strokes;
+  final Map<String, List<Stroke>> layerStrokes;
+  final String activeLayerType;
   final VoidCallback onStrokeCompleted;
   final int? tutorialStep;
 
@@ -33,7 +57,8 @@ class DrawingCanvas extends StatefulWidget {
     required this.brushSize,
     required this.opacity,
     required this.isEraser,
-    required this.strokes,
+    required this.layerStrokes,
+    required this.activeLayerType,
     required this.onStrokeCompleted,
     this.tutorialStep,
   });
@@ -58,7 +83,8 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     if (widget.tutorialStep != 3 || !widget.isEraser || _strayLineErased) return;
     final cx = size.width / 2;
     final cy = size.height / 2;
-    final strayCenter = Offset(cx + size.width * 0.24 + 22, cy - size.height * 0.16);
+    final strayCenter =
+        Offset(cx + size.width * 0.24 + 22, cy - size.height * 0.16);
     if ((pos - strayCenter).distance < 52) {
       setState(() => _strayLineErased = true);
     }
@@ -66,17 +92,20 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 
   @override
   Widget build(BuildContext context) {
+    final activeStrokes = widget.layerStrokes[widget.activeLayerType]!;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: Container(
         color: const Color(0xFFFAFAFA),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final canvasSize = Size(constraints.maxWidth, constraints.maxHeight);
+            final canvasSize =
+                Size(constraints.maxWidth, constraints.maxHeight);
             return GestureDetector(
               onPanStart: (details) {
                 final paintColor = widget.isEraser
-                    ? const Color(0xFFFAFAFA)
+                    ? Colors.transparent
                     : widget.selectedColor.withValues(alpha: widget.opacity);
                 setState(() {
                   _currentStroke = Stroke(
@@ -85,7 +114,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
                     strokeWidth: widget.brushSize,
                     isEraser: widget.isEraser,
                   );
-                  widget.strokes.add(_currentStroke!);
+                  activeStrokes.add(_currentStroke!);
                 });
                 _checkEraseStrayLine(details.localPosition, canvasSize);
               },
@@ -103,7 +132,8 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (widget.imagePath != null &&
+                  if (!kIsWeb &&
+                      widget.imagePath != null &&
                       widget.imagePath!.isNotEmpty &&
                       File(widget.imagePath!).existsSync())
                     Image.file(
@@ -117,8 +147,12 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
                         strayLineErased: _strayLineErased,
                       ),
                     ),
+                  // 스케치 → 선화 → 채색 레이어가 자연스럽게 겹쳐 보이도록 렌더링
                   CustomPaint(
-                    painter: _CanvasPainter(strokes: widget.strokes),
+                    painter: _LayeredCanvasPainter(
+                      layerStrokes: widget.layerStrokes,
+                      activeLayerType: widget.activeLayerType,
+                    ),
                   ),
                 ],
               ),
@@ -128,6 +162,82 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       ),
     );
   }
+}
+
+class _LayeredCanvasPainter extends CustomPainter {
+  final Map<String, List<Stroke>> layerStrokes;
+  final String activeLayerType;
+
+  _LayeredCanvasPainter({
+    required this.layerStrokes,
+    required this.activeLayerType,
+  });
+
+  void _paintSingleLayer(Canvas canvas, Size size, List<Stroke> strokes,
+      {double layerOpacity = 1.0}) {
+    if (strokes.isEmpty) return;
+
+    // saveLayer를 사용해 지우개(BlendMode.clear)가 아래 레이어를 뚫지 않고 현재 레이어만 지우도록 분리
+    canvas.saveLayer(
+      Offset.zero & size,
+      Paint()..color = Colors.white.withValues(alpha: layerOpacity),
+    );
+
+    for (final stroke in strokes) {
+      if (stroke.points.isEmpty) continue;
+      final paint = Paint()
+        ..color = stroke.isEraser ? Colors.transparent : stroke.color
+        ..blendMode = stroke.isEraser ? BlendMode.clear : BlendMode.srcOver
+        ..strokeWidth = stroke.strokeWidth
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+
+      if (stroke.points.length == 1) {
+        canvas.drawCircle(
+          stroke.points.first,
+          stroke.strokeWidth / 2,
+          paint..style = PaintingStyle.fill,
+        );
+      } else {
+        final path = Path()
+          ..moveTo(stroke.points.first.dx, stroke.points.first.dy);
+        for (int i = 1; i < stroke.points.length; i++) {
+          path.lineTo(stroke.points[i].dx, stroke.points[i].dy);
+        }
+        canvas.drawPath(path, paint);
+      }
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sketch = layerStrokes['1. 스케치'] ?? const [];
+    final lineart = layerStrokes['2. 선화'] ?? const [];
+    final color = layerStrokes['3. 채색'] ?? const [];
+
+    if (activeLayerType == '1. 스케치') {
+      // 스케치 작업 중: 선화·채색이 이미 있다면 은은하게 위에 비춰 보임
+      _paintSingleLayer(canvas, size, color, layerOpacity: 0.35);
+      _paintSingleLayer(canvas, size, lineart, layerOpacity: 0.35);
+      _paintSingleLayer(canvas, size, sketch, layerOpacity: 1.0);
+    } else if (activeLayerType == '2. 선화') {
+      // 선화 작업 중: 스케치가 반투명 밑그림(35%)으로 깔리고 그 위에 선화를 땀
+      _paintSingleLayer(canvas, size, color, layerOpacity: 0.35);
+      _paintSingleLayer(canvas, size, sketch, layerOpacity: 0.35);
+      _paintSingleLayer(canvas, size, lineart, layerOpacity: 1.0);
+    } else {
+      // 채색 작업 중: 채색 위에 스케치(은은함)와 선화(100%)가 덮여 일러스트처럼 완성됨
+      _paintSingleLayer(canvas, size, color, layerOpacity: 1.0);
+      _paintSingleLayer(canvas, size, sketch, layerOpacity: 0.25);
+      _paintSingleLayer(canvas, size, lineart, layerOpacity: 1.0);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LayeredCanvasPainter oldDelegate) => true;
 }
 
 class _CleanTutorialPainter extends CustomPainter {
@@ -299,7 +409,8 @@ class _CleanTutorialPainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, Offset(rrect.left + 14, rrect.center.dy - tp.height / 2));
+        tp.paint(
+            canvas, Offset(rrect.left + 14, rrect.center.dy - tp.height / 2));
       }
     } else if (step == 3) {
       final frame = RRect.fromRectAndRadius(
@@ -357,49 +468,15 @@ class _CleanTutorialPainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, Offset(eraseZone.center.dx - tp.width / 2, eraseZone.top - 16));
+        tp.paint(canvas,
+            Offset(eraseZone.center.dx - tp.width / 2, eraseZone.top - 16));
       }
     }
   }
 
   @override
   bool shouldRepaint(covariant _CleanTutorialPainter oldDelegate) {
-    return oldDelegate.step != step || oldDelegate.strayLineErased != strayLineErased;
+    return oldDelegate.step != step ||
+        oldDelegate.strayLineErased != strayLineErased;
   }
-}
-
-class _CanvasPainter extends CustomPainter {
-  final List<Stroke> strokes;
-
-  _CanvasPainter({required this.strokes});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (final stroke in strokes) {
-      if (stroke.points.isEmpty) continue;
-      final paint = Paint()
-        ..color = stroke.color
-        ..strokeWidth = stroke.strokeWidth
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke;
-
-      if (stroke.points.length == 1) {
-        canvas.drawCircle(
-          stroke.points.first,
-          stroke.strokeWidth / 2,
-          paint..style = PaintingStyle.fill,
-        );
-      } else {
-        final path = Path()..moveTo(stroke.points.first.dx, stroke.points.first.dy);
-        for (int i = 1; i < stroke.points.length; i++) {
-          path.lineTo(stroke.points[i].dx, stroke.points[i].dy);
-        }
-        canvas.drawPath(path, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CanvasPainter oldDelegate) => true;
 }
